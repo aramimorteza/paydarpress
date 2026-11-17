@@ -632,7 +632,7 @@ final class AuditEngine {
 		}
 
 		if ( GscRepository::is_stale() ) {
-			$this->add( 'GSC_DATA_STALE', 'site', 0, array( 'imported_at' => $import['created_at'] ) );
+			$this->add( 'GSC_DATA_STALE', 'site', 0, array( 'imported_at' => $import['created_at'], 'data_end' => GscRepository::data_end() ) );
 		}
 
 		$metrics = GscRepository::page_metrics();

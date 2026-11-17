@@ -53,7 +53,7 @@ final class ImagesController {
 					'action' => array(
 						'type'     => 'string',
 						'required' => true,
-						'enum'     => array( 'start', 'stop', 'restore', 'delete_originals' ),
+						'enum'     => array( 'start', 'stop', 'restore', 'delete_originals', 'delete_kept' ),
 					),
 				),
 				'callback'            => array( $this, 'bulk' ),
@@ -84,6 +84,8 @@ final class ImagesController {
 			BulkConverter::stop();
 		} elseif ( 'restore' === $action ) {
 			BulkConverter::restore_all();
+		} elseif ( 'delete_kept' === $action ) {
+			WebpConverter::delete_kept();
 		} else {
 			BulkConverter::delete_originals();
 		}
@@ -112,7 +114,7 @@ final class ImagesController {
 			'supported' => WebpConverter::supported(),
 			'settings'  => array(
 				'convert_webp'    => (bool) Settings::get( 'images.convert_webp', true ),
-				'delete_original' => (bool) Settings::get( 'images.delete_original', true ),
+				'delete_original' => (bool) Settings::get( 'images.delete_original', false ),
 				'max_dimension'   => (int) Settings::get( 'images.max_dimension', 1920 ),
 				'webp_quality'    => (int) Settings::get( 'images.webp_quality', 80 ),
 			),
@@ -121,6 +123,7 @@ final class ImagesController {
 				'before' => (int) ( $stats['before'] ?? 0 ),
 				'after'  => (int) ( $stats['after'] ?? 0 ),
 			),
+			'kept'      => WebpConverter::kept_count(),
 			'hash'      => ImageHash::progress(),
 			'groups'    => $groups,
 			'bulk'      => BulkConverter::report(),

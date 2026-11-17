@@ -1,0 +1,9 @@
+{
+  "name": "paydarpress-browser-tests",
+  "private": true,
+  "description": "Puppeteer flows and axe accessibility checks for the PaydarPress admin",
+  "dependencies": {
+    "axe-core": "^4.10.0",
+    "puppeteer-core": "^23.0.0"
+  }
+}

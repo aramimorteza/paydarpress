@@ -6,5 +6,5 @@
 		'wp-element',
 		'wp-url'
 	),
-	'version' => '2810f950ff34490267a7'
+	'version' => 'bd2886fc6cc014a8a0ae'
 );

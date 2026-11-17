@@ -20,6 +20,12 @@ final class WebpConverter {
 
 	public const STATS = 'paydarpress_webp_stats';
 
+	/** Attachment meta: the original PNG/JPEG kept after converting on upload (relative path). */
+	public const META_ORIGINAL = '_paydarpress_webp_original';
+
+	/** WebP path => kept original, for the upload in progress (linked once the attachment exists). */
+	private static array $kept = array();
+
 	private const MIMES = array( 'image/png', 'image/jpeg' );
 
 	/**
@@ -28,6 +34,57 @@ final class WebpConverter {
 	public function register(): void {
 		add_filter( 'wp_handle_upload', array( $this, 'on_upload' ), 20, 2 );
 		add_filter( 'wp_handle_sideload', array( $this, 'on_upload' ), 20, 2 );
+		add_filter( 'wp_generate_attachment_metadata', array( $this, 'link_original' ), 5, 2 );
+	}
+
+	/**
+	 * Remembers the kept original on the new attachment, so it can be deleted later on purpose.
+	 *
+	 * @param mixed $meta Metadata.
+	 * @param int   $id   Attachment.
+	 * @return mixed
+	 */
+	public function link_original( $meta, $id ) {
+		$file = (string) get_attached_file( (int) $id, true );
+		if ( isset( self::$kept[ $file ] ) ) {
+			update_post_meta( (int) $id, self::META_ORIGINAL, _wp_relative_upload_path( self::$kept[ $file ] ) );
+			unset( self::$kept[ $file ] );
+		}
+		return $meta;
+	}
+
+	/**
+	 * Number of originals kept after converting on upload.
+	 */
+	public static function kept_count(): int {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->postmeta} WHERE meta_key = %s", self::META_ORIGINAL ) );
+	}
+
+	/**
+	 * Deletes the originals kept after converting on upload (explicit owner action).
+	 *
+	 * @return int Files deleted.
+	 */
+	public static function delete_kept(): int {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$rows = $wpdb->get_results( $wpdb->prepare( "SELECT post_id, meta_value FROM {$wpdb->postmeta} WHERE meta_key = %s", self::META_ORIGINAL ), ARRAY_A );
+		$base = trailingslashit( wp_get_upload_dir()['basedir'] );
+		$n    = 0;
+		foreach ( (array) $rows as $r ) {
+			$rel  = (string) $r['meta_value'];
+			$path = $base . ltrim( $rel, '/' );
+			// Only PNG/JPEG files inside the uploads folder, never the attachment's current file.
+			if ( preg_match( '/\.(png|jpe?g)$/i', $rel ) && false === strpos( $rel, '..' ) && file_exists( $path ) && get_attached_file( (int) $r['post_id'], true ) !== $path ) {
+				wp_delete_file( $path );
+				++$n;
+			}
+			delete_post_meta( (int) $r['post_id'], self::META_ORIGINAL );
+		}
+		\PaydarWP\PaydarPress\Core\Activity::log( 'settings.webp_originals', sprintf( '%s فایل اصلی PNG/JPEG بارگذاری‌های تبدیل‌شده حذف شد.', \PaydarWP\PaydarPress\Text\PersianNormalizer::fa_number( $n ) ) );
+		return $n;
 	}
 
 	/**
@@ -64,8 +121,11 @@ final class WebpConverter {
 			return $upload;
 		}
 
-		if ( (bool) Settings::get( 'images.delete_original', true ) ) {
+		// Default: the original stays (a separate, explicit action deletes it later).
+		if ( (bool) Settings::get( 'images.delete_original', false ) ) {
 			wp_delete_file( $upload['file'] );
+		} else {
+			self::$kept[ $result['path'] ] = $upload['file'];
 		}
 		self::count( $before, $result['size'] );
 

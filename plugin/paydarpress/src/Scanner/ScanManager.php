@@ -154,7 +154,13 @@ final class ScanManager {
 
 		try {
 			foreach ( $ids as $id ) {
-				$scanner->scan( $id );
+				// One broken item (bad markup, a plugin filter that throws) is logged and skipped;
+				// it must not stop the whole scan.
+				try {
+					$scanner->scan( $id );
+				} catch ( Throwable $item_error ) {
+					Activity::log( 'scan.item_failed', sprintf( 'اسکن «%s» (#%d) ناموفق بود و رد شد: %s', html_entity_decode( get_the_title( $id ), ENT_QUOTES, 'UTF-8' ), $id, mb_substr( $item_error->getMessage(), 0, 200 ) ), 'post', $id );
+				}
 				$last_id = $id;
 				++$done;
 

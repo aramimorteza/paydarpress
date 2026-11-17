@@ -67,8 +67,10 @@ final class Installer {
 			return;
 		}
 
+		// The version is stored only after migrations finish: an interrupted upgrade runs again.
 		self::install();
 		self::migrate( $installed );
+		update_option( self::DB_VERSION_OPTION, Schema::VERSION, true );
 	}
 
 	/**
@@ -88,6 +90,17 @@ final class Installer {
 		self::ensure_column( 'changes', 'reason', 'text DEFAULT NULL' );
 		self::ensure_column( 'changes', 'history', 'text DEFAULT NULL' );
 		self::ensure_column( 'changes', 'measurable', 'tinyint(1) NOT NULL DEFAULT 1' );
+
+		// 0.34: originals of uploaded images are kept by default; existing sites are switched too
+		// and the owner is told once (deleting stays possible as a separate, explicit action).
+		if ( '' !== $from && version_compare( $from, '1.12.1', '<' ) ) {
+			$s = get_option( Settings::OPTION, array() );
+			if ( is_array( $s ) && ! empty( $s['images']['delete_original'] ) ) {
+				$s['images']['delete_original'] = false;
+				update_option( Settings::OPTION, $s, false );
+				update_option( 'paydarpress_notice_originals', 1, false );
+			}
+		}
 
 		if ( '' !== $from && version_compare( $from, '1.1.0', '<' ) ) {
 			// New derived columns: force the next scan to reprocess every item.
@@ -111,8 +124,6 @@ final class Installer {
 		if ( false === get_option( Settings::OPTION, false ) ) {
 			add_option( Settings::OPTION, Settings::defaults(), '', false );
 		}
-
-		update_option( self::DB_VERSION_OPTION, Schema::VERSION, true );
 	}
 
 	/**
@@ -169,6 +180,7 @@ final class Installer {
 			'paydarpress_compete_skip',
 			'paydarpress_linkprogram_run',
 			'paydarpress_daily_check',
+			'paydarpress_notice_originals',
 		);
 
 		foreach ( $options as $option ) {
@@ -184,7 +196,7 @@ final class Installer {
 		delete_site_transient( 'paydarpress_update' );
 
 		// Post meta written by ContentMaster imports (the drafts themselves are the user's content and stay).
-		foreach ( array( '_paydarpress_import_id', '_paydarpress_image_prompt', '_paydarpress_image_alt', '_paydarpress_faq', '_paydarpress_seo' ) as $meta_key ) {
+		foreach ( array( '_paydarpress_import_id', '_paydarpress_image_prompt', '_paydarpress_image_alt', '_paydarpress_faq', '_paydarpress_seo', '_paydarpress_rewrite_base', '_paydarpress_rewrite_after', '_paydarpress_prev_content', '_paydarpress_webp_original' ) as $meta_key ) {
 			delete_post_meta_by_key( $meta_key );
 		}
 

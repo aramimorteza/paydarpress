@@ -58,7 +58,7 @@ final class Settings {
 			),
 			'images'      => array(
 				'convert_webp'    => true,
-				'delete_original' => true,
+				'delete_original' => false,
 				'max_dimension'   => 1920,
 				'webp_quality'    => 80,
 				'min_kb'          => 30,

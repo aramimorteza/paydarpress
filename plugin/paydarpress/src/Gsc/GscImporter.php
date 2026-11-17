@@ -108,7 +108,9 @@ final class GscImporter {
 		);
 		$import_id = (int) $wpdb->insert_id;
 
-		GscRepository::clear();
+		// New rows are written under staging kinds (invisible to every reader) and swapped in
+		// only when the whole file is stored: a failure keeps the previous data intact.
+		GscRepository::drop_staged();
 
 		$urls     = new UrlNormalizer( home_url( '/' ) );
 		$resolver = new LinkResolver();
@@ -145,7 +147,7 @@ final class GscImporter {
 				continue;
 			}
 
-			$rows[] = $this->row( $import_id, 'page', rawurldecode( $url ), $urls->key( $url ), $object_id, $state, $page );
+			$rows[] = $this->row( $import_id, GscRepository::STAGED['page'], rawurldecode( $url ), $urls->key( $url ), $object_id, $state, $page );
 		}
 
 		foreach ( $parsed['queries'] as $query ) {
@@ -153,11 +155,18 @@ final class GscImporter {
 			if ( '' === $text ) {
 				continue;
 			}
-			$rows[] = $this->row( $import_id, 'query', $text, PersianNormalizer::for_key( $text ), null, '', $query );
+			$rows[] = $this->row( $import_id, GscRepository::STAGED['query'], $text, PersianNormalizer::for_key( $text ), null, '', $query );
 		}
 
-		$this->insert_rows( $rows );
+		try {
+			$this->insert_rows( $rows );
+		} catch ( \Throwable $e ) {
+			GscRepository::drop_staged();
+			$wpdb->update( Schema::table( 'imports' ), array( 'status' => 'failed' ), array( 'id' => $import_id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			throw new RuntimeException( 'ذخیره داده سرچ کنسول ناتمام ماند؛ داده قبلی دست نخورد. دوباره وارد کنید.' );
+		}
 		unset( $rows );
+		GscRepository::swap_in( $import_id );
 
 		$internal = count( $parsed['pages'] ) - $counts['foreign'];
 		$summary  = array(
@@ -285,7 +294,10 @@ final class GscImporter {
 				);
 			}
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.NotPrepared
-			$wpdb->query( "INSERT INTO {$table} (import_id, kind, item, item_hash, object_id, match_state, clicks, impressions, ctr, position, prev_clicks, prev_impressions, prev_position) VALUES " . implode( ',', $values ) );
+			$ok = $wpdb->query( "INSERT INTO {$table} (import_id, kind, item, item_hash, object_id, match_state, clicks, impressions, ctr, position, prev_clicks, prev_impressions, prev_position) VALUES " . implode( ',', $values ) );
+			if ( false === $ok ) {
+				throw new RuntimeException( 'insert failed' );
+			}
 		}
 	}
 }

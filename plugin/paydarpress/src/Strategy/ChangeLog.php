@@ -255,7 +255,17 @@ final class ChangeLog {
 				}
 			}
 
+			// The latest replace of a rewrite can be undone from the saved previous version
+			// (products have no WordPress revisions).
+			$restore = 0;
+			if ( 'rewrite' === $r['kind'] && $post && \PaydarWP\PaydarPress\Import\Rewrites::can_restore( $id ) ) {
+				$prev    = get_post_meta( $id, \PaydarWP\PaydarPress\Import\Rewrites::META_PREV, true );
+				$at      = (int) strtotime( (string) ( $prev['replaced_at'] ?? '' ) );
+				$restore = abs( $at - (int) $t ) <= 120 ? $id : 0;
+			}
+
 			$items[] = array(
+				'restore_id'    => $restore,
 				'id'            => (int) $r['id'],
 				'kind'          => $r['kind'],
 				'kind_label'    => self::KINDS[ $r['kind'] ] ?? $r['kind'],

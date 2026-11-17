@@ -365,6 +365,8 @@ final class GscController {
 			),
 			'stale'         => GscRepository::is_stale(),
 			'days_since'    => GscRepository::days_since(),
+			'data_end'      => GscRepository::data_end(),
+			'freshness'     => GscRepository::freshness(),
 			'needs_refresh' => GscRepository::needs_refresh(),
 			'counts'        => array(
 				'near'   => (int) ( $codes['GSC_NEAR_PAGE_ONE'] ?? 0 ),

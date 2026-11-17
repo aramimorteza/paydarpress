@@ -67,9 +67,9 @@ final class ContentMasterController {
 				'permission_callback' => $manage,
 				'callback'            => static function ( WP_REST_Request $r ) {
 					try {
-						$id = \PaydarWP\PaydarPress\Import\Rewrites::apply( (int) $r['id'] );
+						$id = \PaydarWP\PaydarPress\Import\Rewrites::apply( (int) $r['id'], (bool) $r->get_param( 'force' ) );
 					} catch ( \RuntimeException $e ) {
-						return new WP_Error( 'paydarpress_rewrite', $e->getMessage(), array( 'status' => 409 ) );
+						return new WP_Error( \PaydarWP\PaydarPress\Import\Rewrites::ORIGINAL_CHANGED === $e->getCode() ? 'paydarpress_rewrite_changed' : 'paydarpress_rewrite', $e->getMessage(), array( 'status' => 409 ) );
 					}
 					return new WP_REST_Response(
 						array(
@@ -78,6 +78,22 @@ final class ContentMasterController {
 							'edit_url' => (string) get_edit_post_link( $id, 'raw' ),
 						)
 					);
+				},
+			)
+		);
+		register_rest_route(
+			self::REST_NAMESPACE,
+			'/rewrites/(?P<id>\d+)/restore',
+			array(
+				'methods'             => WP_REST_Server::CREATABLE,
+				'permission_callback' => $manage,
+				'callback'            => static function ( WP_REST_Request $r ) {
+					try {
+						\PaydarWP\PaydarPress\Import\Rewrites::restore( (int) $r['id'], (bool) $r->get_param( 'force' ) );
+					} catch ( \RuntimeException $e ) {
+						return new WP_Error( \PaydarWP\PaydarPress\Import\Rewrites::ORIGINAL_CHANGED === $e->getCode() ? 'paydarpress_rewrite_changed' : 'paydarpress_rewrite', $e->getMessage(), array( 'status' => 409 ) );
+					}
+					return new WP_REST_Response( array( 'ok' => true ) );
 				},
 			)
 		);

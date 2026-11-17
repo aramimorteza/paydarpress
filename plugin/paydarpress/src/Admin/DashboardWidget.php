@@ -91,7 +91,7 @@ final class DashboardWidget {
 			if ( ! \PaydarWP\PaydarPress\Tasks\TaskBoard::is_hidden( $task['key'] ) ) {
 				printf(
 					'<p style="margin:0 0 12px;padding:8px 10px;background:#fdf1de;border-radius:4px">%1$s <a href="%2$s">%3$s</a></p>',
-					esc_html( sprintf( '%s روز از آخرین ورود داده سرچ کنسول گذشته است.', PersianNormalizer::fa_number( (int) \PaydarWP\PaydarPress\Gsc\GscRepository::days_since() ) ) ),
+					esc_html( sprintf( 'داده سرچ کنسول مال %s روز پیش است.', PersianNormalizer::fa_number( (int) \PaydarWP\PaydarPress\Gsc\GscRepository::days_since() ) ) ),
 					esc_url( $url . '#/gsc' ),
 					esc_html( 'ورود خروجی تازه' )
 				);

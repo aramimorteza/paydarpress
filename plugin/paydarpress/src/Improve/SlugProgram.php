@@ -240,23 +240,12 @@ final class SlugProgram {
 				$errors[] = '«' . $post->post_title . '»: صفحه پربازدید است؛ تأیید جداگانه لازم دارد.';
 				continue;
 			}
-			$old = (string) get_permalink( $post );
-			$r   = wp_update_post( array( 'ID' => $id, 'post_name' => $slug ), true );
-			if ( is_wp_error( $r ) ) {
-				$errors[] = '«' . $post->post_title . '»: ' . $r->get_error_message();
+			$res = self::change( $id, $slug );
+			if ( '' !== $res['error'] ) {
+				$errors[] = '«' . $post->post_title . '»: ' . $res['error'];
 				continue;
 			}
-			clean_post_cache( $id );
-			$new = (string) get_permalink( $id );
-			if ( $new === $old ) {
-				continue;
-			}
-			try {
-				$red = \PaydarWP\PaydarPress\Strategy\RedirectOwner::ensure( $old, $id, 'slug' );
-			} catch ( \RuntimeException $e ) {
-				$red = array( 'message' => 'ریدایرکت وردپرس (نامک قبلی)' );
-			}
-			$links = self::update_links( $old, $new );
+			list( $old, $new, $links, $red ) = array( $res['old'], $res['new'], $res['links'], array( 'message' => $res['redirect'] ) );
 			ChangeLog::record( 'slug', $id, 'آدرس «' . rawurldecode( (string) wp_parse_url( $old, PHP_URL_PATH ) ) . '» ← «' . rawurldecode( (string) wp_parse_url( $new, PHP_URL_PATH ) ) . '»' . ( $links ? '؛ ' . PersianNormalizer::fa_number( $links ) . ' لینک داخلی به‌روز شد' : '' ) );
 			$plan = self::plan();
 			unset( $plan[ $id ] );
@@ -264,6 +253,67 @@ final class SlugProgram {
 			$done[] = array( 'id' => $id, 'title' => $post->post_title, 'url' => $new, 'links' => $links, 'redirect' => $red['message'] );
 		}
 		return array( 'done' => $done, 'errors' => $errors );
+	}
+
+	/**
+	 * Changes one address safely: the new slug must be free, WordPress must keep it, and the old
+	 * address must lead to the new one (verified) before internal links are updated. Any failure
+	 * puts the previous slug back, so an address is never left without its redirect.
+	 *
+	 * @param int    $id   Post.
+	 * @param string $slug New slug (already validated).
+	 * @return array{error: string, old: string, new: string, links: int, redirect: string}
+	 */
+	public static function change( int $id, string $slug ): array {
+		$out  = array( 'error' => '', 'old' => '', 'new' => '', 'links' => 0, 'redirect' => '' );
+		$post = get_post( $id );
+		if ( ! $post instanceof \WP_Post ) {
+			$out['error'] = 'مطلب پیدا نشد.';
+			return $out;
+		}
+		// WordPress would silently add "-2" (a poor slug itself) when the slug is taken.
+		if ( wp_unique_post_slug( $slug, $id, 'publish', $post->post_type, (int) $post->post_parent ) !== $slug ) {
+			$out['error'] = 'نامک «' . $slug . '» را مطلب دیگری دارد؛ نامک دیگری بنویسید.';
+			return $out;
+		}
+		$old_slug   = (string) $post->post_name;
+		$out['old'] = (string) get_permalink( $post );
+		$r          = wp_update_post( array( 'ID' => $id, 'post_name' => $slug ), true );
+		if ( is_wp_error( $r ) ) {
+			$out['error'] = $r->get_error_message();
+			return $out;
+		}
+		clean_post_cache( $id );
+		$out['new'] = (string) get_permalink( $id );
+		if ( $slug !== get_post_field( 'post_name', $id ) || $out['new'] === $out['old'] ) {
+			self::restore_slug( $id, $old_slug );
+			$out['error'] = 'وردپرس نامک را تغییر نداد؛ آدرس دست نخورد.';
+			return $out;
+		}
+		try {
+			$red = \PaydarWP\PaydarPress\Strategy\RedirectOwner::ensure( $out['old'], $id, 'slug' );
+		} catch ( \RuntimeException $e ) {
+			$red = array( 'verified' => false, 'message' => $e->getMessage() );
+		}
+		if ( empty( $red['verified'] ) && 0 === \PaydarWP\PaydarPress\Strategy\Redirects::leads_to( $out['old'], $id ) ) {
+			self::restore_slug( $id, $old_slug );
+			$out['error'] = 'ریدایرکت آدرس قبلی ساخته نشد (' . $red['message'] . ')؛ آدرس به حالت قبل برگشت.';
+			return $out;
+		}
+		$out['redirect'] = (string) $red['message'];
+		$out['links']    = self::update_links( $out['old'], $out['new'] );
+		return $out;
+	}
+
+	/**
+	 * Puts the previous slug back (the change could not be completed safely).
+	 *
+	 * @param int    $id       Post.
+	 * @param string $old_slug Previous post_name.
+	 */
+	private static function restore_slug( int $id, string $old_slug ): void {
+		wp_update_post( array( 'ID' => $id, 'post_name' => $old_slug ) );
+		clean_post_cache( $id );
 	}
 
 	/**

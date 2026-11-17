@@ -172,6 +172,24 @@ final class Redirects {
 	}
 
 	/**
+	 * Whether PaydarPress has a redirect from this address to the post (verification after a change).
+	 *
+	 * @param string $old_url   Old URL or path.
+	 * @param int    $target_id Post.
+	 * @return int Redirect id, or 0.
+	 */
+	public static function leads_to( string $old_url, int $target_id ): int {
+		global $wpdb;
+		$path = self::path( $old_url );
+		if ( '' === $path ) {
+			return 0;
+		}
+		$table = Schema::table( 'redirects' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE source_hash = %s AND target_id = %d", md5( $path ), $target_id ) );
+	}
+
+	/**
 	 * Deletes a redirect.
 	 *
 	 * @param int $id Redirect.

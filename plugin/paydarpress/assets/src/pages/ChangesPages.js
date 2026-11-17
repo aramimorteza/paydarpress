@@ -53,14 +53,41 @@ function Trail( { c } ) {
 /**
  * Changes PaydarPress made: why, numbers before and now, the trail and the verdict.
  */
+/**
+ * Puts back the version before a rewrite (asks again when the page was edited since).
+ *
+ * @param {Object}   props
+ * @param {number}   props.id     Post.
+ * @param {Function} props.onDone Reload.
+ */
+function RestoreButton( { id, onDone } ) {
+	const [ busy, setBusy ] = useState( false );
+	const [ msg, setMsg ] = useState( null );
+	const run = ( force = false ) => {
+		setBusy( true );
+		setMsg( null );
+		post( `/rewrites/${ id }/restore`, force ? { force: true } : {} )
+			.then( onDone )
+			.catch( ( e ) => setMsg( { text: errorMessage( e ), changed: e && 'paydarpress_rewrite_changed' === e.code } ) )
+			.finally( () => setBusy( false ) );
+	};
+	return (
+		<div>
+			<Button variant="link" isBusy={ busy } disabled={ busy } onClick={ () => window.confirm( 'نسخه پیش از بازنویسی (عنوان، متن، توضیح کوتاه و سئو) برگردانده شود؟' ) && run() }>برگرداندن نسخه قبل</Button>
+			{ msg && <p className="pp-missing">{ msg.text }{ msg.changed && <> <Button variant="link" isDestructive onClick={ () => run( true ) }>با این حال برگردان</Button></> }</p> }
+		</div>
+	);
+}
+
 export function ChangesPage() {
 	const [ data, setData ] = useState( null );
 	const [ error, setError ] = useState( '' );
 	const [ f, setF ] = useState( { kind: '', verdict: '', days: 0 } );
 	const query = `kind=${ f.kind }&verdict=${ f.verdict }&days=${ f.days }`;
 
+	const load = () => get( `/changes?${ query }` ).then( setData ).catch( ( e ) => setError( errorMessage( e ) ) );
 	useEffect( () => {
-		get( `/changes?${ query }` ).then( setData ).catch( ( e ) => setError( errorMessage( e ) ) );
+		load();
 	}, [ query ] );
 
 	const download = () =>
@@ -123,7 +150,8 @@ export function ChangesPage() {
 											<td>
 												{ c.verdict ? <span className={ `pp-badge pp-badge--${ VERDICT_CLASS[ c.verdict ] || '' }` }>{ c.verdict_label }</span> : ( c.measurable ? <span className="pp-muted">هنوز زود است؛ از { date( c.measure_after ) }</span> : <span className="pp-muted">بدون سنجش</span> ) }
 												{ c.overlap > 0 && <div className="pp-muted" title="در ۲۸ روز اطراف این تغییر، تغییر دیگری هم روی همین صفحه انجام شده؛ نتیجه را نمی‌شود فقط به یکی نسبت داد.">⚠ { num( c.overlap ) } تغییر هم‌زمان</div> }
-												{ c.revert_url && <div><a href={ c.revert_url }>بازگشت به نسخه قبل</a></div> }
+												{ c.restore_id > 0 && <RestoreButton id={ c.restore_id } onDone={ load } /> }
+												{ ! c.restore_id && c.revert_url && <div><a href={ c.revert_url }>بازگشت به نسخه قبل</a></div> }
 											</td>
 										</tr>
 									) ) }

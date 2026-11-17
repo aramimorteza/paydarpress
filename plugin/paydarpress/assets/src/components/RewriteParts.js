@@ -99,16 +99,20 @@ export function RewriteResult( { article } ) {
 	const [ state, setState ] = useState( '' );
 	const [ error, setError ] = useState( '' );
 	const [ url, setUrl ] = useState( '' );
+	const [ changed, setChanged ] = useState( false );
 
-	const apply = () => {
+	const apply = ( force = false ) => {
 		setState( 'busy' );
 		setError( '' );
-		post( `/rewrites/${ article.id }/apply` )
+		post( `/rewrites/${ article.id }/apply`, force ? { force: true } : {} )
 			.then( ( r ) => {
 				setUrl( r.url );
+				setChanged( false );
 				setState( 'applied' );
 			} )
 			.catch( ( e ) => {
+				// The original was edited after this rewrite was made: ask before overwriting.
+				setChanged( e && 'paydarpress_rewrite_changed' === e.code );
 				setError( errorMessage( e ) );
 				setState( '' );
 			} );
@@ -120,10 +124,10 @@ export function RewriteResult( { article } ) {
 				<strong>بازنویسی «{ article.original || article.title }»</strong>
 				{ article.plan && article.plan.length > 0 && <ul className="pp-muted">{ article.plan.map( ( l ) => <li key={ l }>{ l }</li> ) }</ul> }
 			</div>
-			{ error && <Notice status="error" onRemove={ () => setError( '' ) }>{ error }</Notice> }
+			{ error && <Notice status="error" onRemove={ () => setError( '' ) }>{ error }{ changed && <> <Button variant="link" isDestructive onClick={ () => apply( true ) }>با این حال جایگزین کن</Button></> }</Notice> }
 			{ 'applied' === state && (
 				<p className="pp-ok">
-					جایگزین شد. نسخه قبلی در «بازنگری‌ها» هست.{ ' ' }
+					جایگزین شد. نسخه قبلی با «برگرداندن نسخه قبل از بازنویسی» در ویرایشگر همان صفحه برمی‌گردد.{ ' ' }
 					<a href={ url } target="_blank" rel="noreferrer">مشاهده صفحه ↗</a>
 				</p>
 			) }
@@ -136,7 +140,7 @@ export function RewriteResult( { article } ) {
 			{ ( '' === state || 'busy' === state ) && (
 				<div className="pp-ai-modal__row">
 					{ article.can_apply ? (
-						<Button variant="primary" isBusy={ 'busy' === state } disabled={ 'busy' === state } onClick={ apply }>همین الان جایگزین کن</Button>
+						<Button variant="primary" isBusy={ 'busy' === state } disabled={ 'busy' === state } onClick={ () => apply() }>همین الان جایگزین کن</Button>
 					) : (
 						<span className="pp-muted">پیش از جایگزینی باید متن در ویرایشگر خوانده و «بازبینی شد» زده شود (سیاست محتوای سایت).</span>
 					) }

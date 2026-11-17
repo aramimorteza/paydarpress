@@ -46,10 +46,14 @@ final class PostMetaBox {
 	 * @param WP_Post $post      Post.
 	 */
 	public function add_any( $post_type, $post ): void {
-		if ( ! $post instanceof WP_Post || ! in_array( $post_type, array( 'post', 'page', 'product' ), true ) || '' === (string) get_post_meta( $post->ID, ImportService::META_IMPORT, true ) ) {
+		if ( ! $post instanceof WP_Post || ! in_array( $post_type, array( 'post', 'page', 'product' ), true ) ) {
 			return;
 		}
-		$rewrite = null !== Rewrites::original_of( $post->ID );
+		// Imported drafts, and originals whose text was replaced by a rewrite (restore button).
+		$rewrite = null !== Rewrites::original_of( $post->ID ) || Rewrites::can_restore( $post->ID );
+		if ( ! $rewrite && '' === (string) get_post_meta( $post->ID, ImportService::META_IMPORT, true ) ) {
+			return;
+		}
 		add_meta_box( 'paydarpress-import', $rewrite ? 'پایدارپرس: بازنویسی' : 'پایدارپرس: تولید با هوش مصنوعی', array( $this, 'render' ), $post_type, 'side', $rewrite ? 'high' : 'default' );
 	}
 
@@ -67,6 +71,19 @@ final class PostMetaBox {
 		echo '<div dir="rtl" class="paydarpress-box">';
 
 		$this->policy_section( $post );
+
+		// The original after a replace: one click back to the version before the rewrite.
+		if ( Rewrites::can_restore( $post->ID ) && current_user_can( 'edit_post', $post->ID ) ) {
+			$prev = get_post_meta( $post->ID, Rewrites::META_PREV, true );
+			printf(
+				'<p><strong>%s</strong><br><span class="description">%s</span></p><p><a class="button" href="%s" onclick="return confirm(this.dataset.confirm);" data-confirm="%s">%s</a></p><hr>',
+				esc_html( 'این مطلب بازنویسی شده است' ),
+				esc_html( 'جایگزینی: ' . ( ! empty( $prev['replaced_at'] ) ? wp_date( 'Y-m-d H:i', (int) strtotime( (string) $prev['replaced_at'] ) ) : '—' ) . '. عنوان، متن، توضیح کوتاه و سئو را می‌توانید به نسخه قبل برگردانید؛ برچسب، دسته و آدرس دست نمی‌خورند.' ),
+				esc_url( Rewrites::restore_url( $post->ID ) ),
+				esc_attr( 'نسخه پیش از بازنویسی برگردانده شود؟ تغییرات ذخیره‌نشده این صفحه از بین می‌رود.' ),
+				esc_html( 'برگرداندن نسخه قبل از بازنویسی' )
+			);
+		}
 
 		$original = Rewrites::original_of( $post->ID );
 		if ( null !== $original && in_array( $post->post_status, array( 'draft', 'pending' ), true ) ) {

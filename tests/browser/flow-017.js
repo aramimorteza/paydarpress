@@ -1,0 +1,30 @@
+const puppeteer = require('puppeteer-core');
+const base = process.env.BASE || 'http://localhost:8069';
+const tag = process.env.TAG || 'p017';
+(async () => {
+  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const p = await b.newPage(); await p.setViewport({ width: 1440, height: 1000 });
+  const errs = []; p.on('pageerror', e => errs.push('pageerror ' + e.message));
+  p.on('console', m => { if (m.type() === 'error' && !/favicon|404|NAME_NOT|TUNNEL/.test(m.text())) errs.push('console ' + m.text()); });
+  await p.setCookie({ name: 'force_rtl', value: '1', domain: 'localhost' });
+  await p.goto(base + '/wp-login.php', { waitUntil: 'networkidle0' });
+  await p.type('#user_login', 'admin'); await p.type('#user_pass', 'password123');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle0' }), p.click('#wp-submit')]);
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const go = (h) => p.goto(base + '/wp-admin/admin.php?page=paydarpress#' + h, { waitUntil: 'networkidle0' });
+  await go('/profile'); await p.waitForSelector('.pp-keypage-meta'); await sleep(800);
+  console.log('main keywords field:', await p.evaluate(() => [...document.querySelectorAll('.pp-field__label')].some(l => l.textContent.includes('کلمات کلیدی اصلی'))));
+  console.log('gsc main kw suggestion:', await p.evaluate(() => [...document.querySelectorAll('.pp-gsc-suggest__row strong')].some(l => l.textContent.includes('کلمات کلیدی اصلی'))));
+  console.log('page types:', await p.$$eval('.pp-keypage-meta select', e => e.map(x => x.value).join(',')), '| clusters:', await p.$$eval('.pp-cluster', e => e.map(x => x.textContent.slice(0, 50)).join(' || ')));
+  console.log('taxonomy map rows:', (await p.$$('.pp-taxmap__row')).length);
+  // change type of first page to contact, importance to high, save
+  console.log('type select (simple mode hides it):', await p.evaluate(() => { const s = document.querySelector('.pp-keypage-meta select'); if (!s) return 'hidden'; const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, 'contact'); s.dispatchEvent(new Event('change', { bubbles: true })); return 'set'; }));
+  await sleep(300);
+  const save = await p.evaluateHandle(() => [...document.querySelectorAll('.pp-sticky-actions button')].find(x => x.textContent.includes('ذخیره'))); await save.asElement().click(); await sleep(2000);
+  const key = await p.$('.pp-repeater'); await key.scrollIntoView(); await p.screenshot({ path: `shots/${tag}-1-keypages.png` });
+  await go('/taxonomies'); await p.waitForSelector('.pp-table'); await sleep(800);
+  console.log('taxonomy plan:', await p.$$eval('.pp-table tbody tr', e => e.slice(0, 3).map(r => r.innerText.replace(/\s+/g, ' ').slice(0, 80)).join(' || ')));
+  await p.screenshot({ path: `shots/${tag}-2-tax.png` });
+  console.log(errs.length ? errs.join('\n') : 'no JS errors');
+  await b.close();
+})().catch(e => { console.error('FAIL', e.message); process.exit(1); });

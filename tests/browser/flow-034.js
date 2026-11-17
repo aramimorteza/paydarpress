@@ -1,0 +1,21 @@
+const puppeteer = require('puppeteer-core');
+const base = process.env.BASE || 'http://localhost:8069';
+(async () => {
+  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const p = await b.newPage(); await p.setViewport({ width: 1440, height: 1200 });
+  const errs = []; p.on('pageerror', e => errs.push(e.message));
+  p.on('console', m => { if (m.type() === 'error' && !/favicon|404|NAME_NOT|TUNNEL/.test(m.text())) errs.push('console ' + m.text()); });
+  await p.setCookie({ name: 'force_rtl', value: '1', domain: 'localhost' });
+  await p.goto(base + '/wp-login.php', { waitUntil: 'networkidle0' });
+  await p.type('#user_login', 'admin'); await p.type('#user_pass', 'password123');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle0' }), p.click('#wp-submit')]);
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  await p.goto(base + '/wp-admin/admin.php?page=paydarpress#/tasks', { waitUntil: 'networkidle0' }); await sleep(2500);
+  console.log('task actions:', await p.$$eval('.pp-task', e => e.slice(0, 2).map(x => [...x.querySelectorAll('.pp-icon-link')].map(a => a.innerText.trim()).join(' | ')).join(' || ')));
+  await p.screenshot({ path: 'shots/p033-tasks.png' });
+  await p.goto(base + '/wp-admin/admin.php?page=paydarpress#/links', { waitUntil: 'networkidle0' }); await sleep(2500);
+  console.log('link card:', await p.$eval('.pp-link-card', e => e.innerText.replace(/\s+/g, ' ').slice(0, 300)).catch(() => 'no cards'));
+  await p.screenshot({ path: 'shots/p033-links.png' });
+  console.log(errs.length ? errs.join('\n') : 'no JS errors');
+  await b.close();
+})().catch(e => { console.error('FAIL', e.message); process.exit(1); });

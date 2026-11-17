@@ -79,9 +79,19 @@ export default function ImagesPage() {
 					) : (
 						<p>
 							هر تصویر PNG یا JPEG که آپلود می‌شود، به حداکثر { num( data.settings.max_dimension ) } پیکسل کوچک، با کیفیت { num( data.settings.webp_quality ) } به WebP تبدیل و اطلاعات اضافه‌اش حذف می‌شود
-							{ data.settings.delete_original ? '؛ فایل اصلی پاک می‌شود.' : '؛ فایل اصلی نگه داشته می‌شود.' }{ ' ' }
+							{ data.settings.delete_original ? '؛ فایل اصلی همان لحظه پاک می‌شود.' : '؛ فایل اصلی نگه داشته می‌شود تا خودتان تصمیم بگیرید.' }{ ' ' }
 							<a href="#/settings?tab=images">تنظیمات تصویر</a>
 						</p>
+					) }
+					{ data.kept > 0 && (
+						<div className="pp-bulk-verify">
+							<p>{ num( data.kept ) } فایل اصلی PNG/JPEG از بارگذاری‌های تبدیل‌شده روی هاست مانده است. سایت از نسخه WebP استفاده می‌کند؛ اگر تصاویر درست نمایش داده می‌شوند می‌توانید اصل‌ها را حذف کنید تا فضای هاست آزاد شود.</p>
+							{ 'kept' === confirm ? (
+								<p>این { num( data.kept ) } فایل برای همیشه حذف شوند؟ پس از این، برگرداندن ممکن نیست. <Button variant="primary" isDestructive size="small" isBusy={ 'kept' === busy } onClick={ () => act( 'kept', '/images/bulk', { action: 'delete_kept' } ) }>بله، حذف کن</Button> <Button variant="tertiary" size="small" onClick={ () => setConfirm( '' ) }>انصراف</Button></p>
+							) : (
+								<p><Button variant="secondary" size="small" onClick={ () => setConfirm( 'kept' ) }>حذف فایل‌های اصلی</Button></p>
+							) }
+						</div>
 					) }
 					{ w.files > 0 && (
 						<p className="pp-ok">

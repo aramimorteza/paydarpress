@@ -35,6 +35,38 @@ final class AdminPage {
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue' ) );
 		add_action( 'admin_init', array( $this, 'activation_redirect' ) );
 		add_filter( 'admin_body_class', array( $this, 'body_class' ) );
+		add_action( 'admin_notices', array( $this, 'originals_notice' ) );
+		add_action( 'admin_post_paydarpress_dismiss_originals', array( $this, 'dismiss_originals' ) );
+	}
+
+	/**
+	 * One-time notice after 0.34 switched off deleting original images on upload.
+	 */
+	public function originals_notice(): void {
+		if ( ! get_option( 'paydarpress_notice_originals' ) || ! current_user_can( Capabilities::MANAGE ) ) {
+			return;
+		}
+		printf(
+			'<div class="notice notice-info" dir="rtl"><p><strong>%1$s</strong> %2$s</p><p><a class="button button-primary" href="%3$s">%4$s</a> <a class="button" href="%5$s">%6$s</a></p></div>',
+			esc_html( 'پایدارپرس:' ),
+			esc_html( 'از این نسخه، فایل اصلی PNG/JPEG پس از تبدیل به WebP دیگر خودکار پاک نمی‌شود تا در صورت مشکل قابل بازگشت باشد. تنظیم «حذف فایل اصلی پس از تبدیل» در سایت شما خاموش شد. فایل‌های اصلی که از قبل پاک شده‌اند برنمی‌گردند. هر وقت خواستید، از صفحه «تصاویر» فایل‌های اصلی نگه‌داشته‌شده را با تأیید حذف کنید یا در تنظیمات حذف خودکار را دوباره روشن کنید.' ),
+			esc_url( admin_url( 'admin.php?page=' . self::SLUG . '#/images' ) ),
+			esc_html( 'صفحه تصاویر' ),
+			esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=paydarpress_dismiss_originals' ), 'paydarpress_dismiss_originals' ) ),
+			esc_html( 'متوجه شدم' )
+		);
+	}
+
+	/**
+	 * Hides the notice for good.
+	 */
+	public function dismiss_originals(): void {
+		check_admin_referer( 'paydarpress_dismiss_originals' );
+		if ( current_user_can( Capabilities::MANAGE ) ) {
+			delete_option( 'paydarpress_notice_originals' );
+		}
+		wp_safe_redirect( wp_get_referer() ? wp_get_referer() : admin_url() );
+		exit;
 	}
 
 	/**

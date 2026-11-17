@@ -1,0 +1,26 @@
+const puppeteer = require('puppeteer-core');
+const base = process.env.BASE || 'http://localhost:8069';
+(async () => {
+  const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const p = await b.newPage(); await p.setViewport({ width: 1440, height: 1200 });
+  const errs = []; p.on('pageerror', e => errs.push(e.message));
+  p.on('console', m => { if (m.type() === 'error' && !/favicon|404|NAME_NOT|TUNNEL/.test(m.text())) errs.push('console ' + m.text()); });
+  await p.setCookie({ name: 'force_rtl', value: '1', domain: 'localhost' });
+  await p.goto(base + '/wp-login.php', { waitUntil: 'networkidle0' });
+  await p.type('#user_login', 'admin'); await p.type('#user_pass', 'password123');
+  await Promise.all([p.waitForNavigation({ waitUntil: 'networkidle0' }), p.click('#wp-submit')]);
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  await p.goto(base + '/wp-admin/admin.php?page=paydarpress#/progress', { waitUntil: 'networkidle0' }); await sleep(2500);
+  console.log('progress:', await p.evaluate(() => document.querySelector('.pp-page__content').innerText.replace(/\s+/g, ' ').slice(0, 700)));
+  await p.screenshot({ path: 'shots/p0292-progress.png', fullPage: true });
+  await p.goto(base + '/wp-admin/admin.php?page=paydarpress#/tasks', { waitUntil: 'networkidle0' }); await sleep(2500);
+  console.log('tasks improve:', await p.$$eval('.pp-task', e => e.map(x => x.innerText.split('\n')[0]).filter(t => /آدرس|برچسب|زمان/.test(t)).join(' | ')));
+  console.log('budget:', await p.evaluate(() => (document.querySelector('.pp-budget, .pp-week-budget') || { innerText: 'none' }).innerText.replace(/\s+/g, ' ')));
+  await p.screenshot({ path: 'shots/p0292-tasks.png' });
+  await p.goto(base + '/wp-admin/admin.php?page=paydarpress#/settings?tab=improve', { waitUntil: 'networkidle0' }); await sleep(1500);
+  console.log('settings improve:', await p.evaluate(() => document.querySelector('.pp-page__content').innerText.replace(/\s+/g, ' ').slice(0, 300)));
+  await p.goto(base + '/wp-admin/admin.php?page=paydarpress#/taxonomies', { waitUntil: 'networkidle0' }); await sleep(2000);
+  console.log('cleanup option:', await p.evaluate(() => /پاک‌سازی|اضافی/.test(document.body.innerText)));
+  console.log(errs.length ? errs.join('\n') : 'no JS errors');
+  await b.close();
+})().catch(e => { console.error('FAIL', e.message); process.exit(1); });

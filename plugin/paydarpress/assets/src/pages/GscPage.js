@@ -52,7 +52,7 @@ export default function GscPage() {
 
 			{ data && data.needs_refresh && (
 				<Notice status={ data.stale ? 'warning' : 'info' } isDismissible={ false }>
-					{ num( data.days_since ) } روز از آخرین ورود گذشته است{ data.stale ? ' و پیشنهادها بر اساس داده قدیمی‌اند' : '' }. هفته‌ای یک بار خروجی «۳ ماه گذشته» را تازه کنید؛ هر ورود جای داده قبلی را می‌گیرد.
+					داده تا { data.data_end || 'آخرین ورود' } است ({ num( data.days_since ) } روز پیش){ data.stale ? '؛ پیشنهادهای گوگل بر اساس داده قدیمی‌اند و برای تصمیم قابل اتکا نیستند' : '' }. هفته‌ای یک بار خروجی «۳ ماه گذشته» را تازه کنید؛ هر ورود جای داده قبلی را می‌گیرد.
 				</Notice>
 			) }
 

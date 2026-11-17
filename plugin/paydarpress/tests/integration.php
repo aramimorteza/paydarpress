@@ -197,6 +197,79 @@ $csv  = ChangeLog::csv( array() );
 $line = (string) current( array_filter( explode( "\n", $csv ), static fn( $l ) => str_contains( $l, $mark ) && str_contains( $l, 'HYPERLINK' ) ) );
 it( str_contains( $line, "'=HYPERLINK" ), 'csv: formula cell neutralised', $line );
 
+// 9. (0.34) Address change: a taken slug is refused; a missing redirect puts the old slug back.
+if ( '' === (string) get_option( 'permalink_structure' ) ) {
+	update_option( 'permalink_structure', '/%postname%/' );
+	$GLOBALS['wp_rewrite']->init();
+}
+$taken = $make( array( 'post_title' => 'گرفته ' . $mark, 'post_name' => 'taken-' . strtolower( $mark ) ) );
+$moved = $make( array( 'post_title' => 'جابه‌جا ' . $mark, 'post_name' => 'جابه‌جا-' . $mark ) );
+$r     = SlugProgram::apply( array( array( 'id' => $moved, 'slug' => 'taken-' . strtolower( $mark ) ) ) );
+it( 0 === count( $r['done'] ) && str_contains( implode( ' ', $r['errors'] ), 'مطلب دیگری' ), 'slug: a taken slug is refused (no silent -2)' );
+$before_slug = (string) get_post_field( 'post_name', $moved );
+$break       = static fn( $q ) => ( 0 === stripos( ltrim( $q ), 'INSERT' ) && str_contains( $q, 'paydarpress_redirects' ) ) ? 'SELECT 1 FROM ppit_missing_table' : $q;
+add_filter( 'query', $break );
+$suppress = $wpdb->suppress_errors( true );
+$r        = SlugProgram::apply( array( array( 'id' => $moved, 'slug' => 'moved-' . strtolower( $mark ) ) ) );
+$wpdb->suppress_errors( $suppress );
+remove_filter( 'query', $break );
+clean_post_cache( $moved );
+it( 0 === count( $r['done'] ) && $before_slug === get_post_field( 'post_name', $moved ), 'slug: failed redirect puts the old address back', wp_json_encode( $r, JSON_UNESCAPED_UNICODE ) );
+
+// 10. (0.34) Rewrite: an edit of the original after the draft was made is not overwritten silently; restore works.
+$orig  = $make( array( 'post_title' => 'اصلی ' . $mark, 'post_content' => '<p>نسخه اول</p>', 'post_excerpt' => 'خلاصه اول' ) );
+$draft = (int) wp_insert_post( array( 'post_title' => 'اصلی ' . $mark, 'post_content' => '<p>بازنویسی تازه</p>', 'post_excerpt' => 'خلاصه تازه', 'post_status' => 'draft', 'post_type' => 'post' ) );
+$posts[] = $draft;
+update_post_meta( $draft, \PaydarWP\PaydarPress\Import\Rewrites::META_OF, $orig );
+update_post_meta( $draft, \PaydarWP\PaydarPress\Import\Rewrites::META_BASE, \PaydarWP\PaydarPress\Import\Rewrites::fingerprint( $orig ) );
+wp_update_post( array( 'ID' => $orig, 'post_content' => '<p>نسخه اول با ویرایش مالک</p>' ) );
+$code = 0;
+try {
+	\PaydarWP\PaydarPress\Import\Rewrites::apply( $draft );
+} catch ( RuntimeException $e ) {
+	$code = (int) $e->getCode();
+}
+it( \PaydarWP\PaydarPress\Import\Rewrites::ORIGINAL_CHANGED === $code && str_contains( (string) get_post_field( 'post_content', $orig ), 'ویرایش مالک' ), 'rewrite: owner edit after the draft blocks a silent replace' );
+\PaydarWP\PaydarPress\Import\Rewrites::apply( $draft, true );
+clean_post_cache( $orig );
+it( str_contains( (string) get_post_field( 'post_content', $orig ), 'بازنویسی تازه' ) && \PaydarWP\PaydarPress\Import\Rewrites::can_restore( $orig ), 'rewrite: confirmed replace works and keeps the previous version' );
+\PaydarWP\PaydarPress\Import\Rewrites::restore( $orig );
+clean_post_cache( $orig );
+it( str_contains( (string) get_post_field( 'post_content', $orig ), 'ویرایش مالک' ) && 'خلاصه اول' === get_post_field( 'post_excerpt', $orig ) && ! \PaydarWP\PaydarPress\Import\Rewrites::can_restore( $orig ), 'rewrite: previous version restored (content and excerpt)' );
+
+// 11. (0.34) Search Console: a failed import keeps the previous data; freshness counts from the data's last day.
+$gsc_t  = Schema::table( 'gsc' );
+$before = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$gsc_t}" ); // phpcs:ignore WordPress.DB
+$latest = \PaydarWP\PaydarPress\Gsc\GscRepository::latest_import();
+$break  = static fn( $q ) => ( 0 === stripos( ltrim( $q ), 'INSERT' ) && str_contains( $q, 'paydarpress_gsc ' ) ) ? 'SELECT 1 FROM ppit_missing_table' : $q;
+add_filter( 'query', $break );
+$suppress = $wpdb->suppress_errors( true );
+$failed   = false;
+try {
+	( new \PaydarWP\PaydarPress\Gsc\GscImporter() )->import( array( 'Pages.csv' => "Top pages,Clicks,Impressions,CTR,Position\n" . home_url( '/' ) . ",5,50,10%,3\n" ), 'ppit.csv' );
+} catch ( RuntimeException $e ) {
+	$failed = true;
+}
+$wpdb->suppress_errors( $suppress );
+remove_filter( 'query', $break );
+\PaydarWP\PaydarPress\Gsc\GscRepository::forget();
+$after = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$gsc_t}" ); // phpcs:ignore WordPress.DB
+$same  = ( $latest['id'] ?? 0 ) === ( \PaydarWP\PaydarPress\Gsc\GscRepository::latest_import()['id'] ?? 0 );
+it( $failed && $before === $after && $same, 'gsc: failed import keeps the previous data', "before={$before} after={$after}" );
+$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . Schema::table( 'imports' ) . " WHERE file_name = %s", 'ppit.csv' ) ); // phpcs:ignore WordPress.DB
+$fresh = array();
+foreach ( array( 3 => 'fresh', 15 => 'aging', 45 => 'stale' ) as $age => $want ) {
+	$wpdb->insert( Schema::table( 'imports' ), array( 'type' => 'gsc', 'file_name' => 'ppit-age.csv', 'status' => 'completed', 'summary' => wp_json_encode( array( 'period' => array( 'end' => gmdate( 'Y-m-d', time() - $age * DAY_IN_SECONDS ) ) ) ), 'user_id' => 0, 'created_at' => current_time( 'mysql', true ) ) ); // phpcs:ignore WordPress.DB
+	\PaydarWP\PaydarPress\Gsc\GscRepository::forget();
+	$fresh[] = \PaydarWP\PaydarPress\Gsc\GscRepository::freshness() === $want;
+	$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . Schema::table( 'imports' ) . ' WHERE file_name = %s', 'ppit-age.csv' ) ); // phpcs:ignore WordPress.DB
+}
+\PaydarWP\PaydarPress\Gsc\GscRepository::forget();
+it( array( true, true, true ) === $fresh, 'gsc: freshness 7/30 days from the end of the data' );
+
+// 12. (0.34) Original images are kept by default.
+it( false === (bool) \PaydarWP\PaydarPress\Core\Settings::defaults()['images']['delete_original'], 'images: originals are kept by default' );
+
 // Clean up every fixture.
 update_option( 'permalink_structure', $permalinks );
 $GLOBALS['wp_rewrite']->init();

@@ -978,6 +978,8 @@ final class ImportService {
 		update_post_meta( $post_id, self::META_IMPORT, $import_id );
 		if ( ! empty( $article['rewrite_id'] ) ) {
 			update_post_meta( $post_id, Rewrites::META_OF, (int) $article['rewrite_id'] );
+			// Version of the original this rewrite is based on: a later edit is not overwritten silently.
+			update_post_meta( $post_id, Rewrites::META_BASE, Rewrites::fingerprint( (int) $article['rewrite_id'] ) );
 		}
 		if ( '' !== $article['image_prompt'] ) {
 			update_post_meta( $post_id, self::META_PROMPT, sanitize_textarea_field( $article['image_prompt'] ) );

@@ -134,7 +134,7 @@ final class TaskBoard {
 			'setup:gsc-refresh:' . (int) ( $import['id'] ?? 0 ),
 			'setup',
 			'داده سرچ کنسول را تازه کنید',
-			sprintf( '%s روز از آخرین ورود گذشته است%s. هفته‌ای یک بار دو خروجی بگیرید و با هم وارد کنید: (۱) «Performance» ← بازه «Last 3 months» ← «Export» ← «Download CSV»؛ (۲) «Indexing» ← «Pages» ← ردیف «Not found (404)» ← «Export» ← «Download CSV». فرصت‌ها، افت کلیک، نتیجه تغییرات و آدرس‌های ۴۰۴ با داده تازه دقیق می‌شوند.', PersianNormalizer::fa_number( $days ), $stale ? '؛ پیشنهادهای گوگل بر اساس داده قدیمی‌اند' : '' ),
+			sprintf( 'داده سرچ کنسول مال %s روز پیش است%s. هفته‌ای یک بار دو خروجی بگیرید و با هم وارد کنید: (۱) «Performance» ← بازه «Last 3 months» ← «Export» ← «Download CSV»؛ (۲) «Indexing» ← «Pages» ← ردیف «Not found (404)» ← «Export» ← «Download CSV». فرصت‌ها، افت کلیک، نتیجه تغییرات و آدرس‌های ۴۰۴ با داده تازه دقیق می‌شوند.', PersianNormalizer::fa_number( $days ), $stale ? '؛ پیشنهادهای گوگل بر اساس داده قدیمی‌اند' : '' ),
 			$stale ? 75 : 62,
 			3,
 			array( 'route' => '/gsc', 'label' => 'ورود خروجی تازه' )

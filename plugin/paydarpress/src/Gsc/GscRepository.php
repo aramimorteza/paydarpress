@@ -20,11 +20,17 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 final class GscRepository {
 
-	/** Days after which imported data is considered stale. */
-	public const STALE_DAYS = 60;
+	/** Data older than this (from the last day it covers) is stale: not reliable for decisions. */
+	public const STALE_DAYS = 30;
 
-	/** Days after which the owner is reminded to upload fresh exports (weekly routine). */
+	/** Data older than this is aging: the owner is reminded to upload fresh exports (weekly routine). */
 	public const REMIND_DAYS = 7;
+
+	/** Kinds used while an import is being written (readers only see `page` and `query`). */
+	public const STAGED = array(
+		'page'  => 'page_new',
+		'query' => 'query_new',
+	);
 
 	/** Latest import of this request: false = not read yet. @var array|null|false */
 	private static $latest = false;
@@ -71,28 +77,52 @@ final class GscRepository {
 	}
 
 	/**
-	 * Whole days since the latest import (null without data).
+	 * Age of the data in whole days, counted from the last day the export covers (an old file
+	 * imported today is still old). Falls back to the import date when the file has no dates.
+	 * Null without data.
 	 */
 	public static function days_since(): ?int {
 		$import = self::latest_import();
-		return null === $import ? null : (int) floor( ( time() - strtotime( $import['created_at'] . ' UTC' ) ) / DAY_IN_SECONDS );
+		if ( null === $import ) {
+			return null;
+		}
+		$end  = (string) ( $import['summary']['period']['end'] ?? '' );
+		$time = '' !== $end ? strtotime( $end . ' 23:59:59 UTC' ) : false;
+		$time = false !== $time ? $time : strtotime( $import['created_at'] . ' UTC' );
+		return max( 0, (int) floor( ( time() - (int) $time ) / DAY_IN_SECONDS ) );
 	}
 
 	/**
-	 * Whether the weekly refresh is due.
+	 * Last day covered by the data (Y-m-d), or '' when unknown.
+	 */
+	public static function data_end(): string {
+		$import = self::latest_import();
+		return (string) ( $import['summary']['period']['end'] ?? '' );
+	}
+
+	/**
+	 * Freshness of the Search Console data: fresh (≤ 7 days), aging (≤ 30), stale, missing.
+	 */
+	public static function freshness(): string {
+		$days = self::days_since();
+		if ( null === $days ) {
+			return 'missing';
+		}
+		return $days > self::STALE_DAYS ? 'stale' : ( $days > self::REMIND_DAYS ? 'aging' : 'fresh' );
+	}
+
+	/**
+	 * Whether the weekly refresh is due (the data is aging or stale).
 	 */
 	public static function needs_refresh(): bool {
-		$days = self::days_since();
-		return null !== $days && $days >= self::REMIND_DAYS;
+		return in_array( self::freshness(), array( 'aging', 'stale' ), true );
 	}
 
 	/**
-	 * Whether the latest import is older than STALE_DAYS.
+	 * Whether the data is too old for decisions.
 	 */
 	public static function is_stale(): bool {
-		$import = self::latest_import();
-
-		return null !== $import && strtotime( $import['created_at'] . ' UTC' ) < time() - self::STALE_DAYS * DAY_IN_SECONDS;
+		return 'stale' === self::freshness();
 	}
 
 	/**
@@ -195,6 +225,35 @@ final class GscRepository {
 			},
 			(array) $rows
 		);
+	}
+
+	/**
+	 * Removes rows of an unfinished import.
+	 */
+	public static function drop_staged(): void {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( 'DELETE FROM ' . Schema::table( 'gsc' ) . " WHERE kind IN ('page_new','query_new')" );
+	}
+
+	/**
+	 * Replaces the visible data with the staged import in one short step (a transaction where
+	 * the database supports it) and marks earlier imports as replaced.
+	 *
+	 * @param int $import_id New import.
+	 */
+	public static function swap_in( int $import_id ): void {
+		global $wpdb;
+		$t = Schema::table( 'gsc' );
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( 'START TRANSACTION' );
+		$wpdb->query( "DELETE FROM {$t} WHERE kind IN ('page','query')" );
+		$wpdb->query( "UPDATE {$t} SET kind = 'page' WHERE kind = 'page_new'" );
+		$wpdb->query( "UPDATE {$t} SET kind = 'query' WHERE kind = 'query_new'" );
+		$wpdb->query( 'COMMIT' );
+		$wpdb->query( $wpdb->prepare( 'UPDATE ' . Schema::table( 'imports' ) . " SET status = 'cleared' WHERE type = 'gsc' AND status = 'completed' AND id <> %d", $import_id ) );
+		// phpcs:enable
+		self::forget();
 	}
 
 	/**
